@@ -1,0 +1,17 @@
+{
+  "name": "navsheet",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "npm run test:api && npm run test:browser",
+    "test:api": "node --test test/api.test.mjs",
+    "test:browser": "node test/project-menu.mjs && node test/route-preserve.mjs && node test/picker-hide.mjs && node test/save-print.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

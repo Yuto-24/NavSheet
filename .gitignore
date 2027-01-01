@@ -1,0 +1,28 @@
+# Local credentials, deployment-specific configuration, and storage
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+wrangler.json
+wrangler.jsonc
+wrangler.toml
+.wrangler/
+node_modules/
+private-state/
+backup/
+backups/
+state*.json
+*token*
+*.pem
+*.key
+*.sqlite
+*.sqlite3
+*.db
+# Browser test output and originals
+test-results/
+playwright-report/
+*.pdf
+*.png
+*.mp4
+__pycache__/
+.DS_Store
