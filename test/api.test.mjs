@@ -31,3 +31,26 @@ test('reject cross-origin and invalid state; body unchanged',async()=>{
  assert.equal((await handle(put('{"master":[]}',syntheticOrigin),env)).status,400);
  assert.equal(writes(),0);
 });
+
+test('canonical and explicit legacy hosts share the same state; origin still matches each host',async()=>{
+ const {env,writes}=makeEnv();
+ env.LEGACY_HOST='legacy.navsheet.test';
+ const legacy='https://legacy.navsheet.test';
+ const result=await handle(new Request(legacy+'/api/state'),env);
+ assert.equal(result.status,200);
+ const input=new Request(legacy+'/api/state',{method:'PUT',headers:{origin:legacy,'content-type':'application/json'},body:JSON.stringify(state)});
+ assert.equal((await handle(input,env)).status,200);
+ assert.equal(writes(),1);
+ const canonical=await handle(new Request(syntheticOrigin+'/api/state'),env);
+ assert.deepEqual((await canonical.json()).state,state);
+ assert.equal((await handle(new Request('https://unconfigured.navsheet.test/api/state'),env)).status,403);
+ const cross=new Request(legacy+'/api/state',{method:'PUT',headers:{origin:syntheticOrigin,'content-type':'application/json'},body:JSON.stringify(state)});
+ assert.equal((await handle(cross,env)).status,403);
+ assert.equal(writes(),1);
+});
+test('legacy hostname is not a bypass for protected mode',async()=>{
+ const {env,writes}=makeEnv();
+ Object.assign(env,{LEGACY_HOST:'legacy.navsheet.test',PUBLIC_TRIAL:'false'});
+ assert.equal((await handle(new Request('https://legacy.navsheet.test/api/state'),env,async()=>false)).status,403);
+ assert.equal(writes(),0);
+});
