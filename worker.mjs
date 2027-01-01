@@ -42,7 +42,8 @@ async function handle(request,env,authorize=verifyAccess) {
  const url=new URL(request.url);
  // Cloudflare Access is required on the entire Worker, with alternate URLs disabled.
  // Independently validate the Access assertion, in addition to the edge policy.
- if(!env.ALLOWED_HOST||url.hostname!==env.ALLOWED_HOST)return json({error:'wrong_host'},403);
+ // An explicitly configured legacy hostname may serve the same workspace during a domain migration.
+ if(!env.ALLOWED_HOST||(url.hostname!==env.ALLOWED_HOST&&url.hostname!==env.LEGACY_HOST))return json({error:'wrong_host'},403);
  if(env.PUBLIC_TRIAL!=='true'&&!await authorize(request,env))return json({error:'access_required'},403);
  if(url.pathname==='/'){if(!['GET','HEAD'].includes(request.method))return json({error:'method_not_allowed'},405);return new Response(request.method==='HEAD'?null:HTML,{headers:PAGE_HEADERS});}
  if(url.pathname!=='/api/state')return new Response('Not Found',{status:404,headers:{'Cache-Control':'no-store'}});
