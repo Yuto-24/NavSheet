@@ -61,7 +61,22 @@ for(const [width,height] of [[1440,900],[393,760],[320,640]]){
   const selectedNames=()=>section.locator('.chosenTitle').allTextContents();
   const open=async()=>{await menu.click();await p.locator('[data-project-open=project-a]').click()};
   const add=async(name)=>{if(width<500)await panel.click();await p.locator('#searchMaster').fill(name);const row=p.locator('#picker .masterPick').filter({has:p.locator('.masterRecordName').getByText(name,{exact:true})});await row.getByRole('button',{name:group,exact:true}).click();if(width<500)await panel.click()};
-  await open();const before=await positions();assert.equal(before.length,2);const laneWidth=await lane.evaluate(e=>e.clientWidth);
+  await open();const before=await positions();assert.equal(before.length,2);
+  const numericGeometry=await p.evaluate(()=>{
+   const snapshot=root=>[...root.querySelectorAll('.freqStation')].map(card=>({key:card.dataset.key,x:card.offsetLeft,w:card.offsetWidth,h:card.offsetHeight,entries:[...card.querySelectorAll('.frequency')].map(cell=>{
+    const ink=cell.querySelector('.frequencyInk'),r=cell.getBoundingClientRect(),i=ink?.getBoundingClientRect();
+    return {font:parseFloat(getComputedStyle(ink).fontSize),nameFont:getComputedStyle(card.querySelector('.name')).fontSize,noteFont:getComputedStyle(card.querySelector('.note')).fontSize,fit:i.left>=r.left-.5&&i.right<=r.right+.5}
+   })}));
+   const paper=document.querySelector('#freq'),board=document.querySelector('#frequencyEditBoard');
+   const enlarged=snapshot(paper),edit=snapshot(board);
+   const legacy=document.createElement('style');legacy.textContent='.freqEntry .frequency.enlargedFrequency{display:block!important;width:auto!important;overflow:visible!important}.freqEntry .frequencyInk{font-size:inherit!important;line-height:inherit!important;transform:none!important}';
+   document.head.append(legacy);const old=[...paper.querySelectorAll('.freqStation')].map(card=>({key:card.dataset.key,w:card.offsetWidth}));legacy.remove();
+   return {enlarged,edit,old};
+  });
+  assert.deepEqual(numericGeometry.enlarged,numericGeometry.edit,'paper and editor use identical numeric geometry');
+  assert.deepEqual(numericGeometry.enlarged.map(({key,w})=>({key,w})),numericGeometry.old,'enlarged digits retain old card width');
+  assert(numericGeometry.enlarged.every(card=>card.entries.every(e=>Math.abs(e.font-13.333)<.1&&e.fit)),'numeric ink fits its original entry at 10pt');
+const laneWidth=await lane.evaluate(e=>e.clientWidth);
   assert.equal(before[1].right,laneWidth,'tail must be at the right edge');
   await add('C INSERT');const after=await positions();assert.equal(after.length,3);
   assert.deepEqual([after[0],after[2]],before,'existing placements must not move');
@@ -107,6 +122,40 @@ for(const [width,height] of [[1440,900],[393,760],[320,640]]){
   menu=p.locator('#projectMenu');panel=p.locator('#panelToggle');lane=p.locator('#freq [data-group="'+group+'"] .stationList');section=p.locator('#selectedRows .chosenGroup').filter({has:p.locator('h3').getByText(group,{exact:true})});
   await open();const tight=await positions();await add(widest.name);assert.deepEqual(await positions(),tight);
   if(width<500)await panel.click();assert.match(await p.locator('#duplicateNotice').textContent(),/空きがありません/);if(width<500)await panel.click();
+  // Three 7-character values, a short call sign, and short name exercise the largest width growth.
+  state=structuredClone(original);
+  const multi=record('seven',group,'X',nav?'113.125':'118.125');
+  multi.values=[{frequency:nav?'113.125':'118.125',note:'X'},{frequency:nav?'114.225':'119.225',note:'Y'},{frequency:nav?'115.325':'120.325',note:'Z'}];
+  state.master.push(multi);state.projects[0].layout=projectLayout(group,[['seven',0],['b',100]]);
+  await ctx.close();[ctx,p]=await context(width,height,width<500);await ready(p);menu=p.locator('#projectMenu');lane=p.locator('#freq [data-group="'+group+'"] .stationList');
+  await open();const multiGeometry=await p.evaluate(()=>{
+   const card=document.querySelector('#freq .freqStation[data-key="seven-pos"]'),board=document.querySelector('#frequencyEditBoard .freqStation[data-key="seven-pos"]');
+   const before=card.offsetWidth,entries=[...card.querySelectorAll('.frequency')].map(cell=>{
+    const ink=cell.querySelector('.frequencyInk'),r=cell.getBoundingClientRect(),i=ink.getBoundingClientRect();
+    return {font:parseFloat(getComputedStyle(ink).fontSize),fit:i.left>=r.left-.5&&i.right<=r.right+.5,scale:getComputedStyle(ink).transform}
+   });
+   const style=document.createElement('style');style.textContent='.freqEntry .frequency.enlargedFrequency{display:block!important;width:auto!important;overflow:visible!important}.freqEntry .frequencyInk{font-size:inherit!important;line-height:inherit!important;transform:none!important}';document.head.append(style);const old=card.offsetWidth;style.remove();
+   return {before,old,edit:board.offsetWidth,height:card.offsetHeight,lane:card.parentElement.clientHeight,entries};
+  });
+  assert.equal(multiGeometry.before,multiGeometry.old);assert.equal(multiGeometry.before,multiGeometry.edit);
+  assert(multiGeometry.height<=multiGeometry.lane);assert(multiGeometry.entries.every(e=>Math.abs(e.font-13.333)<.1&&e.fit&&e.scale!=='none'));
+  assert.equal(await lane.locator('.freqStation.bad').count(),0);
+  if(width===1440){
+   const editorCard=p.locator('#frequencyEditBoard .freqStation[data-key="seven-pos"]');
+   const editorTail=p.locator('#frequencyEditBoard .freqStation[data-key="b-pos"]');
+   await editorCard.scrollIntoViewIfNeeded();const start=await editorCard.boundingBox(),target=await editorTail.boundingBox();
+   const oldPositions=await positions();
+   await p.mouse.move(start.x+start.width/2,start.y+start.height/2);await p.mouse.down();
+   await p.mouse.move(target.x+target.width/2,start.y+start.height/2,{steps:8});await p.mouse.up();
+   const dragged=await positions();assert(dragged[0].left>oldPositions[0].left);
+   assert.deepEqual(dragged[1],oldPositions[1]);assert(dragged[0].right+7<=dragged[1].left);
+   assert.equal(await lane.locator('.freqStation.bad').count(),0);
+   await p.locator('#masterOpen').click();
+   await p.locator('#masterRows button').filter({has:p.locator('.masterRecordName').getByText('X',{exact:true})}).click();
+   assert.equal(await p.locator('#masterSample .frequencyInk').count(),3);
+   assert(await p.locator('#masterSample .frequencyInk').evaluateAll(es=>es.every(e=>Math.abs(parseFloat(getComputedStyle(e).fontSize)-13.333)<.1)));
+   await p.locator('#masterClose').click();
+  }
   await ctx.close();console.log('right-to-left gap search, leading gap, insufficient room, duplicate, save/reload, '+group+' '+width);
  }
 }
