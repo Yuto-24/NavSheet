@@ -1,0 +1,94 @@
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+import {mkdirSync} from 'node:fs';
+import {chromium} from 'playwright';
+mkdirSync('test-results',{recursive:true});
+import {handle,validState} from '../worker.mjs';
+const fixture={
+ master:[
+  {id:'com-from',type:'COM',name:'TEST FROM',airports:['ZZAA'],memo:'synthetic',values:[{frequency:'118.123',note:'TEST A'}]},
+  {id:'com-to',type:'COM',comGroup:'COM2',name:'TEST TO',airports:['ZZBB'],memo:'synthetic',values:[{frequency:'119.234',note:'TEST B'}]},
+  {id:'nav-general',type:'NAV',name:'TEST NAV',airports:[],memo:'synthetic',values:[{frequency:'112.345',note:'TEST N'}]},
+  {id:'com-unrelated',type:'COM',comGroup:'COM1',name:'OTHER TEST',airports:['ZZCC'],memo:'synthetic',values:[{frequency:'120.234',note:'TEST C'}]},
+  {id:'legacy-only',type:'NAV',name:'LEGACY TEST',airports:['ZZDD'],memo:'synthetic',values:[{frequency:'114.567',note:'LEGACY'}]},
+  {id:'legacy-com',type:'COM',name:'LEGACY COM',airports:['ZZDD'],memo:'keep legacy',values:[{frequency:'121.234',note:'LEGACY COM'}]},
+ ],
+ templates:[{id:'keep-template',name:'Legacy stored item',dep:'ZZAA',arr:'ZZBB',layout:[{key:'temp-station',masterId:'legacy-only',group:'NAV1',x:15}]}],
+ projects:[{id:'project-a',name:'架空テスト経路',dep:'ZZAA',arr:'ZZBB',layout:[{key:'existing-freq',masterId:'com-from',group:'COM1',x:10}],fields:['TEST PILOT','2027-01-01','TEST SHIP'],active:'keep-template',dirty:false,updatedAt:'2027-01-01T00:00:00Z'}],
+};
+assert(validState(fixture));let state=structuredClone(fixture), writes=0, failNextWrite=false, delayNextWrite=false;
+const db={prepare(sql){return {first:async()=>state===null?null:({data:JSON.stringify(state)}),bind(data){return {run:async()=>{assert(validState(JSON.parse(data)));if(delayNextWrite){delayNextWrite=false;await new Promise(r=>setTimeout(r,350))}if(failNextWrite){failNextWrite=false;throw Error("synthetic save failure")}state=JSON.parse(data);writes++}}}}}};
+const browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+const errors=[];
+async function context(width,height,mobile=false){
+ const c=await browser.newContext({viewport:{width,height},hasTouch:mobile,deviceScaleFactor:1});
+ await c.route('**/*',async route=>{
+  const r=route.request(), url=r.url();
+  if(!url.startsWith('https://matsulog.test/'))return route.abort();
+  if(url.startsWith('https://matsulog.test/fonts/noto-sans-jp/')){
+   const path=new URL(url).pathname, ext=path.endsWith('.css')?'text/css':path.endsWith('.woff2')?'font/woff2':'text/plain';
+   return route.fulfill({status:200,contentType:ext,body:await readFile('public'+path)});
+  }
+  const request=new Request(url,{method:r.method(),headers:await r.allHeaders(),body:['GET','HEAD'].includes(r.method())?undefined:r.postData()});
+  let response;try{response=await handle(request,{PUBLIC_TRIAL:'true',ALLOWED_HOST:'matsulog.test',DB:db})}catch(e){if(e.message!=='synthetic save failure')throw e;response=new Response(JSON.stringify({error:'storage_unavailable'}),{status:503,headers:{'Content-Type':'application/json'}})}
+  return route.fulfill({status:response.status,headers:Object.fromEntries(response.headers),body:Buffer.from(await response.arrayBuffer())})
+ });
+ const page=await c.newPage();page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
+ return [c,page]
+}
+async function ready(page,path='/'){await page.goto('https://matsulog.test'+path);await page.waitForFunction(()=>!document.querySelector('.work').inert);await page.evaluate(()=>document.fonts.ready);}
+async function waitSaved(page){await page.waitForFunction(()=>!document.querySelector('.work').inert);await page.evaluate(()=>document.fonts.ready);}
+
+function record(id,group,suffix,frequency,multi=false){
+ return {id,type:group.startsWith('NAV')?'NAV':'COM',...(group.startsWith('COM')?{comGroup:group}:{}),name:suffix,airports:[],memo:'synthetic only',values:[{frequency,note:suffix},...(multi?[{frequency:group.startsWith('NAV')?'116.4':'124.4',note:'Second'}]:[])]}
+}
+function projectLayout(group,entries){
+ return entries.map(([id,x])=>({key:id+'-pos',masterId:id,group,x}))
+}
+for(const [width,height] of [[1440,900],[393,760],[320,640]]){
+ for(const group of ['COM1','COM2','NAV1','NAV2']){
+  state=structuredClone(fixture);
+  const nav=group.startsWith('NAV');
+  state.master.push(record('a',group,'A INSERT',nav?'110.1':'121.1'),record('b',group,'B INSERT',nav?'110.2':'121.2'),record('c',group,'C INSERT',nav?'110.3':'121.3',true),record('d',group,'D INSERT',nav?'110.5':'121.5'),record('dup',group,'DUP INSERT',nav?'110.3':'121.3'));
+  state.projects[0].layout=projectLayout(group,[['a',0],['b',100]]);
+  const original=structuredClone(state);
+  let [ctx,p]=await context(width,height,width<500);await ready(p);
+  let menu=p.locator('#projectMenu'),panel=p.locator('#panelToggle');
+  let lane=p.locator('#freq [data-group="'+group+'"] .stationList');
+  let board=p.locator('#frequencyEditBoard [data-group="'+group+'"] .stationList');
+  let section=p.locator('#selectedRows .chosenGroup').filter({has:p.locator('h3').getByText(group,{exact:true})});
+  const positions=()=>lane.locator('.freqStation').evaluateAll(es=>es.map(e=>({key:e.dataset.key,name:e.querySelector('.name').textContent,left:e.offsetLeft,width:e.offsetWidth,right:e.offsetLeft+e.offsetWidth})).sort((a,b)=>a.left-b.left));
+  const selectedNames=()=>section.locator('.chosenTitle').allTextContents();
+  const open=async()=>{await menu.click();await p.locator('[data-project-open=project-a]').click()};
+  const add=async(name)=>{if(width<500)await panel.click();await p.locator('#searchMaster').fill(name);const row=p.locator('#picker .masterPick').filter({has:p.locator('.masterRecordName').getByText(name,{exact:true})});await row.getByRole('button',{name:group,exact:true}).click();if(width<500)await panel.click()};
+  await open();const before=await positions();assert.equal(before.length,2);const laneWidth=await lane.evaluate(e=>e.clientWidth);
+  assert.equal(before[1].right,laneWidth,'tail must be at the right edge');
+  await add('C INSERT');const after=await positions();assert.equal(after.length,3);
+  assert.deepEqual([after[0],after[2]],before,'existing placements must not move');
+  assert.equal(after[1].left,after[0].right+7);
+  assert(after[1].right+7<=after[2].left,'must retain clearance before existing tail');
+  assert.deepEqual(await selectedNames(),['A INSERT','C INSERT','B INSERT']);
+  assert.equal(await lane.locator('.freqStation.bad').count(),0);assert.equal(await board.locator('.freqStation.bad').count(),0);
+  // Selected order follows paper coordinates; the editing board also follows the same order.
+  const editOrder=await board.locator('.freqStation').evaluateAll(es=>es.sort((a,b)=>a.offsetLeft-b.offsetLeft).map(e=>e.querySelector('.name').textContent));
+  assert.deepEqual(editOrder,['A INSERT','C INSERT','B INSERT']);
+  await add('DUP INSERT');assert.deepEqual(await positions(),after);
+  await p.locator('#saveProject').click();await waitSaved(p);
+  assert.deepEqual(state.master,original.master);assert.deepEqual(state.templates,original.templates);
+  assert.deepEqual(state.projects[0].layout.filter(x=>['a','b'].includes(x.masterId)),original.projects[0].layout);
+  assert.equal(state.projects[0].layout.length,3);await p.reload();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.deepEqual(await positions(),after);
+  // Last inter-card gap has only 8 px, while the earlier gap has ample room: do not search further left.
+  const previousLeft=before[1].left-after[1].width-8;
+  assert(previousLeft>before[0].right+after[1].width+14,'fixture needs a genuine earlier gap');
+  const previousX=100*previousLeft/(laneWidth-after[1].width);
+  state.projects[0].layout=projectLayout(group,[['a',0],['c',previousX],['b',100]]);
+  await ctx.close();[ctx,p]=await context(width,height,width<500);await ready(p);
+  menu=p.locator('#projectMenu');panel=p.locator('#panelToggle');lane=p.locator('#freq [data-group="'+group+'"] .stationList');section=p.locator('#selectedRows .chosenGroup').filter({has:p.locator('h3').getByText(group,{exact:true})});
+  await open();const blocked=await positions();assert.equal(blocked.length,3);
+  assert.equal(blocked[2].left-blocked[1].right,8);assert.equal(await lane.locator('.freqStation.bad').count(),0);
+  await add('D INSERT');assert.deepEqual(await positions(),blocked);assert.deepEqual(await selectedNames(),['A INSERT','C INSERT','B INSERT']);
+  if(width<500)await panel.click();assert.match(await p.locator('#duplicateNotice').textContent(),/空きがありません/);if(width<500)await panel.click();
+  await ctx.close();console.log('fallback after penultimate, narrow-gap rejection, duplicate, save/reload, '+group+' '+width);
+ }
+}
+assert.deepEqual(errors,[]);await browser.close();

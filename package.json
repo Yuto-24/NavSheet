@@ -6,7 +6,7 @@
   "scripts": {
     "test": "npm run test:api && npm run test:browser",
     "test:api": "node --test test/api.test.mjs",
-    "test:browser": "node test/project-menu.mjs && node test/route-preserve.mjs && node test/picker-hide.mjs && node test/save-print.mjs && node test/reorder-preserve.mjs"
+    "test:browser": "node test/project-menu.mjs && node test/route-preserve.mjs && node test/picker-hide.mjs && node test/save-print.mjs && node test/reorder-preserve.mjs && node test/frequency-insertion.mjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"
