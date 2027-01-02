@@ -88,6 +88,28 @@ assert.equal(await p.locator('#paper [data-field="0"]').textContent(),'EDITED SY
 await p.locator('#print').click();
 assert(await p.locator('#paperFrame').isVisible());assert(await p.locator('#backFromPrint').isVisible());
 assert.equal(await p.locator('#frequencyWorkspace').isVisible(),false);
+// Inspect the actual fixed-size print layout, not screen zoom. The reference uses close labels
+// and continuous DATE and FROM/TO underlines while leaving all other columns unchanged.
+await p.emulateMedia({media:'print'});
+const header=await p.evaluate(()=>{
+ const paper=document.querySelector('#paper'),head=paper.querySelector('.head'),[date,ship,from,to,...times]=head.children,pilot=paper.querySelector('.pilot>span');
+ const rect=e=>e.getBoundingClientRect(),bottom=e=>parseFloat(getComputedStyle(e).borderBottomWidth);
+ const dp=date.querySelector('.datePrinted'),sv=ship.querySelector('.line'),pv=pilot.querySelector('.editable'),fv=from.querySelector('.line'),tv=to.querySelector('.line');
+ const gap=(key,value)=>rect(value).left-rect(key).right;
+ return {gaps:[gap(date.querySelector('.headerKey'),dp),gap(ship.querySelector('.headerKey'),sv),gap(pilot.querySelector('.headerKey'),pv),gap(from.querySelector('label'),fv),gap(to.querySelector('label'),tv)],
+  lineBottoms:[rect(dp).bottom,rect(sv).bottom,rect(from).bottom,rect(to).bottom],lineWidths:[bottom(dp),bottom(sv),bottom(pv),bottom(from),bottom(to)],
+  pilotLabelBorder:bottom(pilot),fromToGap:rect(to).left-rect(from).right,ttlGap:rect(times[0]).left-rect(to).right,fromToInsets:[rect(from.querySelector('label')).left-rect(from).left,rect(to.querySelector('label')).left-rect(to).left],valueInsets:[pv,sv,dp.querySelector('.datePart')].map(e=>parseFloat(getComputedStyle(e).paddingLeft)),updated:paper.querySelector('.updated').textContent,dateDots:[...dp.querySelectorAll('.dateDot')].map(e=>({text:e.textContent,left:rect(e).left,right:rect(e).right})),
+  dateLine:{left:rect(dp).left,right:rect(dp).right,width:rect(dp).width},dateParts:[...dp.querySelectorAll('.datePart')].map(e=>e.textContent),
+  titleValues:[pv.textContent,sv.textContent,fv.textContent,tv.textContent],ratio:rect(paper).width/rect(paper).height,
+  timeOffsets:times.map(e=>rect(e).left-rect(head).left),fieldCount:paper.querySelectorAll('[data-field]').length};
+});
+assert(header.gaps.slice(0,3).every(g=>g>=4.5&&g<=7));assert(header.gaps.slice(3).every(g=>g>=7.5&&g<=9.5));assert(header.lineWidths.every(x=>x>0));assert.equal(header.pilotLabelBorder,0);assert(header.ttlGap>=11&&header.ttlGap<=12);assert(header.fromToInsets.every(x=>x>=3.5&&x<=4.5));assert(header.valueInsets.every(x=>x>=2&&x<=3));assert.equal(header.updated,'last update: 2027/01/03');
+assert(Math.max(...header.lineBottoms)-Math.min(...header.lineBottoms)<.25);assert(Math.abs(header.fromToGap)<.25);
+assert.equal(header.dateDots.length,2);assert(header.dateDots.every(x=>x.text==='.'&&x.left>header.dateLine.left&&x.right<header.dateLine.right));
+assert(header.dateLine.width>92&&header.dateLine.width<94);assert.deepEqual(header.dateParts,['2028','','']);
+assert.deepEqual(header.titleValues,['EDITED SYNTHETIC','TEST SHIP','ZZAA','ZZBB']);assert(Math.abs(header.ratio-297/210)<.005);
+assert.equal(header.fieldCount,508);assert(header.timeOffsets.every((x,i)=>Math.abs(x-[563.125,668.9375,774.75,880.5625][i])<1));
+await p.emulateMedia({media:'screen'});
 await p.locator('#backFromPrint').click();assert(await p.locator('#frequencyWorkspace').isVisible());
 failNextWrite=true;await p.locator('#saveProject').click();await p.waitForFunction(()=>document.querySelector('#projectMark').textContent==='保存失敗');assert(await p.locator('#projectMark').evaluate(e=>e.classList.contains('statusAlert')&&e.getBoundingClientRect().width>1));await p.mouse.move(1300,850);assert((await saveStyle()).dirty);assert.equal((await saveStyle()).background,clean.border);await p.locator('#syncRetry').click();await p.waitForFunction(()=>document.querySelector('#projectMark').textContent==='保存済み');await p.mouse.move(1300,850);assert.deepEqual(await saveStyle(),clean);await waitSaved(p);
 assert.equal(await p.locator('#projectMark').textContent(),'保存済み');assert.equal(state.projects[0].fields[0],'EDITED SYNTHETIC');assert.equal(state.projects[0].fields[1],'2028.    .    ');assert.equal(state.projects[0].fields[2],'TEST SHIP');assert.equal(state.projects[0].layout.length,3);assert.equal(state.projects[0].layout[0].x,10);assert.equal(state.projects[0].layout.find(i=>i.group==='COM2').x,0);
