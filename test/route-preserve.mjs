@@ -93,4 +93,26 @@ for(const [width,height] of [[1440,900],[393,760],[320,640]]){
  assert.equal(await p.locator('#freq [data-group=COM2] .freqStation').evaluate(e=>e.offsetLeft),0);assert.equal(await p.locator('#freq .freqStation.bad').count(),0);
  await c.close();console.log('append right / keep A,B / selected order / duplicate and right-edge rejection / empty lane',width)
 }
+for(const [width,height] of [[1440,900],[393,760]]){
+ state=structuredClone(fixture);const [c,p]=await context(width,height,width<500);await ready(p);
+ await p.locator('#projectMenu').click();await p.locator('[data-project-open=project-a]').click();
+ if(width<500)await p.locator('#panelToggle').click();
+ await p.locator('#searchMaster').fill('TEST');
+ const type=k=>p.locator('#picker details[data-kind="'+k+'"]');
+ const open=k=>type(k).evaluate(e=>e.open);
+ assert(await open('COM1'));assert(await open('COM2'));assert(await open('NAV'));
+ await type('COM2').locator('summary').click();await type('NAV').locator('summary').click();
+ assert.equal(await open('COM2'),false);assert.equal(await open('NAV'),false);
+ const previous=await p.locator('#freq [data-group=COM1] .freqStation').evaluate(e=>[e.dataset.key,e.offsetLeft,e.offsetWidth]);
+ await type('COM1').getByRole('button',{name:'COM1',exact:true}).click();
+ assert.equal(await open('COM2'),false);assert.equal(await open('NAV'),false);
+ const cards=await p.locator('#freq [data-group=COM1] .freqStation').evaluateAll(es=>es.map(e=>[e.dataset.key,e.offsetLeft,e.offsetWidth]));
+ assert.equal(cards.length,2);assert.deepEqual(cards[0],previous);assert(cards[1][1]>=previous[1]+previous[2]+7);
+ await type('NAV').locator('summary').click();assert(await open('NAV'));
+ await type('NAV').filter({has:p.getByText('TEST NAV',{exact:true})}).locator('.masterPick').filter({has:p.getByText('TEST NAV',{exact:true})}).getByRole('button',{name:'NAV1',exact:true}).click();
+ assert.equal(await open('COM2'),false);assert(await open('NAV'));assert.equal(await p.locator('#freq [data-group=NAV1] .freqStation').count(),1);
+ if(width<500)await p.locator('#panelToggle').click();
+ assert.deepEqual(await p.locator('#selectedRows .chosenGroup').first().locator('.chosenTitle').allTextContents(),['TEST FROM','OTHER TEST']);
+ await c.close();console.log('preserve collapsed picker groups through add during search',width)
+}
 assert.deepEqual(errors,[]);await browser.close();
