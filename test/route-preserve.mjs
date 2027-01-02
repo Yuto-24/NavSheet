@@ -86,12 +86,11 @@ for(const [width,height] of [[1440,900],[393,760],[320,640]]){
  await add('C');const after=await locations();assert.equal(after.length,3);assert.deepEqual(after.slice(0,2),before);assert(after[2].left>=before[1].right+7);assert.deepEqual(await group.locator('.chosenTitle').allTextContents(),['A','B','C']);await p.screenshot({path:'test-results/frequency-append-'+width+'.png'});
  await add('DUP');assert.deepEqual(await locations(),after);assert.equal(await p.locator('#duplicateNotice').isVisible(),width>=500);
  await p.locator('#saveProject').click();await waitSaved(p);assert.deepEqual(state.projects[0].layout.slice(0,2),[{key:'a-pos',masterId:'a',group:'COM1',x:15},{key:'b-pos',masterId:'b',group:'COM1',x:45}]);assert.equal(state.projects[0].layout[2].masterId,'c');
- await menu.click();await p.locator('[data-project-open=edge]').click();const edge=await locations();assert.equal(edge.length,1);await add('D');assert.deepEqual(await locations(),edge);assert.deepEqual(await group.locator('.chosenTitle').allTextContents(),['B']);
- if(width<500)await panel.click();assert.match(await p.locator('#duplicateNotice').textContent(),/空きがありません/);if(width<500)await panel.click();
+ await menu.click();await p.locator('[data-project-open=edge]').click();const edge=await locations();assert.equal(edge.length,1);await add('D');const leading=await locations();assert.equal(leading.length,2);assert.deepEqual(leading.slice(0,1),edge);assert.equal(leading[1].left,0);assert.ok(leading[1].right+7<=edge[0].left);assert.deepEqual(await group.locator('.chosenTitle').allTextContents(),['D','B']);
  // Empty COM2 row still starts at the left edge.
  if(width<500)await panel.click();await p.locator('#searchMaster').fill('TEST TO');await p.locator('#picker .masterPick').filter({has:p.locator('.masterRecordName').getByText('TEST TO',{exact:true})}).getByRole('button',{name:'COM2'}).click();if(width<500)await panel.click();
  assert.equal(await p.locator('#freq [data-group=COM2] .freqStation').evaluate(e=>e.offsetLeft),0);assert.equal(await p.locator('#freq .freqStation.bad').count(),0);
- await c.close();console.log('append right / keep A,B / selected order / duplicate and right-edge rejection / empty lane',width)
+ await c.close();console.log('append right / keep A,B / selected order / duplicate and leading-gap fallback / empty lane',width)
 }
 for(const [width,height] of [[1440,900],[393,760]]){
  state=structuredClone(fixture);const [c,p]=await context(width,height,width<500);await ready(p);
