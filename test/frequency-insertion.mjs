@@ -63,7 +63,7 @@ for(const [width,height] of [[1440,900],[393,760],[320,640]]){
   const add=async(name)=>{if(width<500)await panel.click();await p.locator('#searchMaster').fill(name);const row=p.locator('#picker .masterPick').filter({has:p.locator('.masterRecordName').getByText(name,{exact:true})});await row.getByRole('button',{name:group,exact:true}).click();if(width<500)await panel.click()};
   await open();const before=await positions();assert.equal(before.length,2);
   const numericGeometry=await p.evaluate(()=>{
-   const snapshot=root=>[...root.querySelectorAll('.freqStation')].map(card=>({key:card.dataset.key,x:card.offsetLeft,w:card.offsetWidth,h:card.offsetHeight,entries:[...card.querySelectorAll('.frequency')].map(cell=>{
+   const snapshot=root=>[...root.querySelectorAll('.freqStation')].map(card=>({key:card.dataset.key,x:card.offsetLeft,w:card.offsetWidth,h:card.offsetHeight,centered:Math.abs(card.getBoundingClientRect().top+card.getBoundingClientRect().bottom-card.parentElement.getBoundingClientRect().top-card.parentElement.getBoundingClientRect().bottom)<.6,entries:[...card.querySelectorAll('.frequency')].map(cell=>{
     const ink=cell.querySelector('.frequencyInk'),r=cell.getBoundingClientRect(),i=ink?.getBoundingClientRect();
     return {font:parseFloat(getComputedStyle(ink).fontSize),nameFont:getComputedStyle(card.querySelector('.name')).fontSize,noteFont:getComputedStyle(card.querySelector('.note')).fontSize,fit:i.left>=r.left-.5&&i.right<=r.right+.5}
    })}));
@@ -75,7 +75,8 @@ for(const [width,height] of [[1440,900],[393,760],[320,640]]){
   });
   assert.deepEqual(numericGeometry.enlarged,numericGeometry.edit,'paper and editor use identical numeric geometry');
   assert.deepEqual(numericGeometry.enlarged.map(({key,w})=>({key,w})),numericGeometry.old,'enlarged digits retain old card width');
-  assert(numericGeometry.enlarged.every(card=>card.entries.every(e=>Math.abs(e.font-13.333)<.1&&e.fit)),'numeric ink fits its original entry at 10pt');
+  assert(numericGeometry.enlarged.every(card=>card.entries.every(e=>Math.abs(e.font-14.667)<.1&&e.fit)),'numeric ink fits its original entry at 11pt');
+  assert(numericGeometry.enlarged.every(card=>card.centered),'three-line cards are centered in the lane');
 const laneWidth=await lane.evaluate(e=>e.clientWidth);
   assert.equal(before[1].right,laneWidth,'tail must be at the right edge');
   await add('C INSERT');const after=await positions();assert.equal(after.length,3);
@@ -138,7 +139,7 @@ const laneWidth=await lane.evaluate(e=>e.clientWidth);
    return {before,old,edit:board.offsetWidth,height:card.offsetHeight,lane:card.parentElement.clientHeight,entries};
   });
   assert.equal(multiGeometry.before,multiGeometry.old);assert.equal(multiGeometry.before,multiGeometry.edit);
-  assert(multiGeometry.height<=multiGeometry.lane);assert(multiGeometry.entries.every(e=>Math.abs(e.font-13.333)<.1&&e.fit&&e.scale!=='none'));
+  assert(multiGeometry.height<=multiGeometry.lane);assert(multiGeometry.entries.every(e=>Math.abs(e.font-14.667)<.1&&e.fit&&e.scale!=='none'));
   assert.equal(await lane.locator('.freqStation.bad').count(),0);
   if(width===1440){
    const editorCard=p.locator('#frequencyEditBoard .freqStation[data-key="seven-pos"]');
@@ -153,7 +154,15 @@ const laneWidth=await lane.evaluate(e=>e.clientWidth);
    await p.locator('#masterOpen').click();
    await p.locator('#masterRows button').filter({has:p.locator('.masterRecordName').getByText('X',{exact:true})}).click();
    assert.equal(await p.locator('#masterSample .frequencyInk').count(),3);
-   assert(await p.locator('#masterSample .frequencyInk').evaluateAll(es=>es.every(e=>Math.abs(parseFloat(getComputedStyle(e).fontSize)-13.333)<.1)));
+   assert(await p.locator('#masterSample .frequencyInk').evaluateAll(es=>es.every(e=>Math.abs(parseFloat(getComputedStyle(e).fontSize)-14.667)<.1)));
+   await p.locator('#masterClose').click();
+  }
+  if(width===393&&group==='COM1'){
+   await p.locator('#masterOpen').click();
+   assert.equal(await p.locator('#masterSample').isVisible(),false);
+   await p.setViewportSize({width:900,height:760});
+   await p.waitForFunction(()=>document.querySelector('#masterSample .frequencyInk')&&document.querySelector('#masterSample').getClientRects().length);
+   assert(await p.locator('#masterSample .frequencyInk').evaluateAll(es=>es.every(e=>Math.abs(parseFloat(getComputedStyle(e).fontSize)-14.667)<.1)));
    await p.locator('#masterClose').click();
   }
   await ctx.close();console.log('right-to-left gap search, leading gap, insufficient room, duplicate, save/reload, '+group+' '+width);
