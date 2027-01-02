@@ -185,4 +185,29 @@ for(const [width,height] of [[1440,900],[393,760]]){
  await menu.click();await p.locator('#projectName').fill('MY EXPLICIT NAME');await menu.press('Escape');await airports('ZZBB','ZZAA');assert.equal(await showName(),'MY EXPLICIT NAME');
  await c.close();console.log('standard route name sync / incomplete ICAO reload / saved duplicate suffix / custom name / preserved fields',width);
 }
+// A user-supplied suffix after the standard prefix survives route changes and duplication.
+for(const [w,h] of [[1440,900],[393,760]]){
+ state=structuredClone(fixture);state.projects[0].name='AA→BB (draft)';
+ state.projects.push({...structuredClone(state.projects[0]),id:'saved-copy',name:'AA→BB（via TEST）（複製） 2'});
+ state.projects.push({...structuredClone(state.projects[0]),id:'no-delimiter',name:'AA→BBcustom'});
+ state.projects.push({...structuredClone(state.projects[0]),id:'wrong-base',name:'ZZ→YY (draft)'});
+ const original=structuredClone(state);const [c,p]=await context(w,h,w<500);await ready(p);
+ const menu=p.locator('#projectMenu'),panel=p.locator('#panelToggle'),name=()=>p.locator('#projectMenuName').textContent();
+ const change=async(to)=>{if(w<500)await panel.click();await p.locator('#arr').fill(to);await p.locator('#arr').press('Tab');if(w<500)await panel.click()};
+ const save=async()=>{await p.locator('#saveProject').click();await waitSaved(p)};
+ const load=async(id)=>{await menu.click();await p.locator('[data-project-open="'+id+'"]').click()};
+ const reload=async()=>{await p.reload();await p.waitForFunction(()=>!document.querySelector('.work').inert)};
+ await menu.click();await p.locator('[data-project-duplicate=project-a]').click();await waitSaved(p);assert.equal(await name(),'AA→BB (draft)（複製）');
+ const copy=state.projects.find(x=>x.name==='AA→BB (draft)（複製）');assert(copy);
+ const before=await p.locator('#freq .freqStation').evaluateAll(es=>es.map(e=>[e.dataset.key,e.offsetLeft]));
+ await change('ZZCC');assert.equal(await name(),'AA→CC (draft)（複製）');assert.equal(await p.locator('#paperArr').textContent(),'ZZCC');
+ await change('');assert.equal(await name(),'AA→CC (draft)（複製）');assert(await p.locator('#saveProject').isDisabled());await reload();assert.equal(await name(),'AA→CC (draft)（複製）');
+ await change('ZZDD');assert.equal(await name(),'AA→DD (draft)（複製）');assert.deepEqual(await p.locator('#freq .freqStation').evaluateAll(es=>es.map(e=>[e.dataset.key,e.offsetLeft])),before);await save();await reload();assert.equal(await name(),'AA→DD (draft)（複製）');
+ assert.deepEqual(state.projects.find(x=>x.id==='project-a'),original.projects[0]);assert.equal(state.projects.find(x=>x.id===copy.id).arr,'ZZDD');
+ await load('saved-copy');await change('ZZCC');assert.equal(await name(),'AA→CC（via TEST）（複製） 2');await save();
+ await load('no-delimiter');await change('ZZDD');assert.equal(await name(),'AA→BBcustom');await save();
+ await load('wrong-base');await change('ZZDD');assert.equal(await name(),'ZZ→YY (draft)');await save();
+ assert.deepEqual(state.master,original.master);assert.deepEqual(state.templates,original.templates);await c.close();
+ console.log('standard-prefix suffix duplicate / incomplete-code reload / saved custom suffix / delimiter and mismatched-prefix guards',w);
+}
 assert.deepEqual(errors,[]);await browser.close();
