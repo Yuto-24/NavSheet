@@ -115,4 +115,42 @@ for(const [width,height] of [[1440,900],[393,760]]){
  assert.deepEqual(await p.locator('#selectedRows .chosenGroup').first().locator('.chosenTitle').allTextContents(),['TEST FROM','OTHER TEST']);
  await c.close();console.log('preserve collapsed picker groups through add during search',width)
 }
+// Desktop keyboard: only the selected placement, no master deletion.
+{
+ state=structuredClone(fixture);const source=state.projects[0];
+ source.layout.push({key:'com2-pos',masterId:'com-to',group:'COM2',x:21},{key:'nav1-pos',masterId:'nav-general',group:'NAV1',x:17},{key:'nav2-pos',masterId:'nav-general',group:'NAV2',x:24});
+ const original=structuredClone(state);const [c,p]=await context(1440,900);await ready(p);
+ const menu=p.locator('#projectMenu'),card=k=>p.locator('#frequencyEditBoard .freqStation[data-key="'+k+'"]'),row=k=>p.locator('#selectedRows .chosenRow[data-key="'+k+'"]');
+ const placements=()=>p.locator('#freq .freqStation').evaluateAll(es=>es.map(e=>[e.dataset.key,e.offsetLeft]));
+ await menu.click();await p.locator('[data-project-open=project-a]').click();
+ const before=await placements(),w0=writes;
+ assert.equal(before.length,4);assert.equal(await p.locator('#frequencyEditBoard .freqStation.active').count(),0);
+ await p.keyboard.press('Delete');assert.deepEqual(await placements(),before);
+ await card('existing-freq').focus();assert(await card('existing-freq').evaluate(e=>e.classList.contains('active')));
+ for(const mod of ['Control','Alt','Meta','Shift']){await p.keyboard.press(mod+'+Delete');assert.deepEqual(await placements(),before)}
+ for(const extra of [{isComposing:true},{keyCode:229},{repeat:true}]){
+  await card('existing-freq').dispatchEvent('keydown',{key:'Delete',bubbles:true,cancelable:true,...extra});assert.deepEqual(await placements(),before);
+ }
+ await p.locator('#pilotName').fill('AB');await p.locator('#pilotName').evaluate(e=>e.setSelectionRange(0,0));await p.keyboard.press('Delete');
+ assert.equal(await p.locator('#pilotName').inputValue(),'B');assert.deepEqual(await placements(),before);
+ await p.locator('#searchMaster').fill('TEST');await p.keyboard.press('Delete');assert.deepEqual(await placements(),before);
+ await p.locator('#picker summary').first().focus();await p.keyboard.press('Delete');assert.deepEqual(await placements(),before);
+ await menu.click();await p.locator('[data-project-open=project-a]').focus();await p.keyboard.press('Delete');assert.deepEqual(await placements(),before);await menu.press('Escape');
+ await p.locator('#infoOpen').click();await p.keyboard.press('Delete');assert.deepEqual(await placements(),before);await p.locator('#infoClose').click();
+ await p.locator('#masterOpen').click();await p.keyboard.press('Delete');assert.deepEqual(await placements(),before);await p.locator('#masterClose').click();
+ await p.locator('#print').click();await p.keyboard.press('Delete');assert.deepEqual(await placements(),before);
+ const paperField=p.locator('#paper [contenteditable]').first();await paperField.focus();await p.keyboard.press('Delete');assert.deepEqual(await placements(),before);await p.locator('#backFromPrint').click();
+ assert.equal(writes,w0);
+ await card('existing-freq').focus();await p.keyboard.press('Delete');
+ assert.deepEqual(await placements(),before.filter(x=>x[0]!=='existing-freq'));
+ assert.equal(await p.locator('#frequencyEditBoard .freqStation.active').count(),0);assert.equal(writes,w0);assert.equal(await p.locator('#projectMark').textContent(),'未保存');
+ await p.keyboard.press('Delete');assert.equal((await placements()).length,3);
+ await row('nav1-pos').locator('.chosenTitle').click();await p.keyboard.press('Delete');
+ assert.deepEqual(await placements(),before.filter(x=>!['existing-freq','nav1-pos'].includes(x[0])));assert.equal(await card('nav2-pos').count(),1);
+ await row('com2-pos').locator('.chosenRemove').click();assert.deepEqual(await placements(),before.filter(x=>x[0]==='nav2-pos'));
+ assert.deepEqual(state,original);await p.locator('#saveProject').click();await waitSaved(p);
+ assert.deepEqual(state.master,original.master);assert.deepEqual(state.templates,original.templates);assert.deepEqual(state.projects[0].layout,original.projects[0].layout.filter(x=>x.key==='nav2-pos'));
+ await p.reload();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.deepEqual(await placements(),before.filter(x=>x[0]==='nav2-pos'));
+ await c.close();console.log('Delete selected COM/NAV placement / guards / existing remove / save reload / masters retained');
+}
 assert.deepEqual(errors,[]);await browser.close();
