@@ -77,7 +77,7 @@ for(const [width,height] of [[1440,900],[393,760],[320,640]]){
   assert.deepEqual(state.master,original.master);assert.deepEqual(state.templates,original.templates);
   assert.deepEqual(state.projects[0].layout.filter(x=>['a','b'].includes(x.masterId)),original.projects[0].layout);
   assert.equal(state.projects[0].layout.length,3);await p.reload();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.deepEqual(await positions(),after);
-  // Last inter-card gap has only 8 px, while the earlier gap has ample room: do not search further left.
+  // Last inter-card gap has only 8 px. Search further left and preserve every existing position.
   const previousLeft=before[1].left-after[1].width-8;
   assert(previousLeft>before[0].right+after[1].width+14,'fixture needs a genuine earlier gap');
   const previousX=100*previousLeft/(laneWidth-after[1].width);
@@ -86,9 +86,28 @@ for(const [width,height] of [[1440,900],[393,760],[320,640]]){
   menu=p.locator('#projectMenu');panel=p.locator('#panelToggle');lane=p.locator('#freq [data-group="'+group+'"] .stationList');section=p.locator('#selectedRows .chosenGroup').filter({has:p.locator('h3').getByText(group,{exact:true})});
   await open();const blocked=await positions();assert.equal(blocked.length,3);
   assert.equal(blocked[2].left-blocked[1].right,8);assert.equal(await lane.locator('.freqStation.bad').count(),0);
-  await add('D INSERT');assert.deepEqual(await positions(),blocked);assert.deepEqual(await selectedNames(),['A INSERT','C INSERT','B INSERT']);
+  await add('D INSERT');const earlier=await positions();assert.equal(earlier.length,4);
+  assert.deepEqual(earlier.filter(c=>c.name!=='D INSERT'),blocked);
+  assert.equal(earlier[1].left,blocked[0].right+7);
+  assert.ok(earlier[1].right+7<=blocked[1].left);
+  assert.deepEqual(await selectedNames(),['A INSERT','D INSERT','C INSERT','B INSERT']);
+  assert.equal(await lane.locator('.freqStation.bad').count(),0);
+  // A single right-aligned card must allow addition in the leading space.
+  state.projects[0].layout=projectLayout(group,[['b',100]]);
+  await ctx.close();[ctx,p]=await context(width,height,width<500);await ready(p);
+  menu=p.locator('#projectMenu');panel=p.locator('#panelToggle');lane=p.locator('#freq [data-group="'+group+'"] .stationList');section=p.locator('#selectedRows .chosenGroup').filter({has:p.locator('h3').getByText(group,{exact:true})});
+  await open();const right=await positions();await add('D INSERT');const leading=await positions();assert.equal(leading.length,2);assert.equal(leading[0].left,0);assert.deepEqual(leading.slice(1),right);
+  assert.deepEqual(await selectedNames(),['D INSERT','B INSERT']);
+  // Genuine insufficient room: no inter-card/leading/trailing space meets the width and both required clearances.
+  state.projects[0].layout=projectLayout(group,[['a',0],['c',100*(before[0].right+7)/(laneWidth-after[1].width)],['b',100]]);
+  // Widen all existing cards with synthetic long station names; separate fixture for tight lanes.
+  const widest=record('wide',group,'W'.repeat(140),nav?'111.8':'123.8');
+  state.master.push(widest);
+  await ctx.close();[ctx,p]=await context(width,height,width<500);await ready(p);
+  menu=p.locator('#projectMenu');panel=p.locator('#panelToggle');lane=p.locator('#freq [data-group="'+group+'"] .stationList');section=p.locator('#selectedRows .chosenGroup').filter({has:p.locator('h3').getByText(group,{exact:true})});
+  await open();const tight=await positions();await add(widest.name);assert.deepEqual(await positions(),tight);
   if(width<500)await panel.click();assert.match(await p.locator('#duplicateNotice').textContent(),/空きがありません/);if(width<500)await panel.click();
-  await ctx.close();console.log('fallback after penultimate, narrow-gap rejection, duplicate, save/reload, '+group+' '+width);
+  await ctx.close();console.log('right-to-left gap search, leading gap, insufficient room, duplicate, save/reload, '+group+' '+width);
  }
 }
 assert.deepEqual(errors,[]);await browser.close();
