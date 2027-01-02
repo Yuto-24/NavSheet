@@ -77,12 +77,33 @@ for(const [engine,launcher] of [['chromium',chromium],['webkit',webkit]]){
   const right=Math.max(...after.contents.map(r=>r[0]+r[2]));
   const bottom=Math.max(...after.contents.map(r=>r[1]+r[3]));
   assert.ok(right<=x+w-1 && bottom<=y+h-3.78,'all content fits with at least 1mm lower clearance inside the safe print frame');
-  assert.ok(y+h-bottom<=8,'main-table rows use the previously unused lower margin');
+  const bottomMargin=(after.paper[1]+after.paper[3]-bottom)*25.4/96;
+  assert.ok(bottomMargin>=8.6 && bottomMargin<9.5, 'restore original bottom print margin: '+bottomMargin);
+  const geometry=()=>p.evaluate(()=>{
+    const box=e=>{const r=e.getBoundingClientRect();return [r.x,r.y,r.width,r.height]};
+    return {header:box(document.querySelector('#paper .head')),lower:[...document.querySelector('#paper .lower').children].map(box),rows:[...document.querySelectorAll('#paper .navlog tbody tr')].map(box)};
+  });
+  const adjusted=await geometry();
+  const oldRows=await p.addStyleTag({content:'.paper .navlog td{height:5.59mm!important}'});
+  const original=await geometry();await oldRows.evaluate(e=>e.remove());
+  assert.deepEqual(adjusted.header,original.header,'header unchanged');
+  assert.equal(adjusted.rows.length,22);
+  assert.equal(original.rows.length,22);
+  for (let i=0;i<22;i++){
+    assert.equal(adjusted.rows[i][0],original.rows[i][0]);
+    assert.equal(adjusted.rows[i][2],original.rows[i][2]);
+    assert.ok(original.rows[i][3]-adjusted.rows[i][3]>0.9 && original.rows[i][3]-adjusted.rows[i][3]<1.2,'equal row height adjustment');
+  }
+  for (let i=0;i<adjusted.lower.length;i++){
+    const a=adjusted.lower[i], b=original.lower[i];
+    assert.deepEqual([a[0],a[2],a[3]],[b[0],b[2],b[3]],'lower panel width/height/x unchanged');
+    assert.ok(b[1]-a[1]>21 && b[1]-a[1]<24,'lower panel moves vertically only');
+  }
   const tableGeometry=await p.evaluate(()=>{
    const paper=document.querySelector('#paper'),bounds=e=>e.getBoundingClientRect(),r=bounds(paper);
    return {rows:[...paper.querySelectorAll('.navlog tbody tr')].map(e=>bounds(e).height),lowerHeight:bounds(paper.querySelector('.lower')).height,updatedTop:bounds(paper.querySelector('.updated')).top-r.top, pilotGap:bounds(paper.querySelector('.pilot')).top-bounds(paper.querySelector('.updated')).bottom, atis:[...paper.querySelectorAll('.atisRow>span:first-child')].map(e=>{const range=document.createRange();range.selectNodeContents(e);const t=range.getBoundingClientRect(),r=bounds(e);return (t.top+t.bottom-r.top-r.bottom)/2})};
   });
-  assert.equal(tableGeometry.rows.length,22);assert(tableGeometry.rows.every(n=>n>=20.9&&n<=21.3));
+  assert.equal(tableGeometry.rows.length,22);assert(tableGeometry.rows.every(n=>n>=19.9&&n<=20.3));
   assert(Math.max(...tableGeometry.rows)-Math.min(...tableGeometry.rows)<.15,'all writable rows remain equal height');
   assert(Math.abs(tableGeometry.lowerHeight-200.31)<1,'lower panels retain their original height');
   assert(tableGeometry.atis.every(d=>Math.abs(d)<2),'ATIS row labels vertically centered, including FSBO');
