@@ -66,23 +66,31 @@ for(const [w,h] of [[1440,900],[1024,768],[768,1024],[393,760],[320,640]]){
  await menu.press('Escape');assert(!await panel.isVisible());await p.locator('#saveProject').click();await p.waitForFunction(()=>document.querySelector('#projectMark').textContent==='保存済み');assert.equal(state.projects[0].fields[0],'UNSAVED PILOT');
  await menu.click();await p.locator('label:has(input[value=name])').click();const fit=await p.evaluate(()=>{const r=document.querySelector('#projectPanel').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&[...document.querySelectorAll('.toolbar button')].filter(b=>b.getBoundingClientRect().width).every(b=>b.getBoundingClientRect().right<=innerWidth+1)});assert(fit);
  await p.screenshot({path:'test-results/project-menu-'+w+'.png'});
- // Duplicate saved state, not the currently edited (unsaved) draft. Keep all originals and the active draft.
+ // Duplicate saved state, not the unsaved draft. Confirm before creating, then open the saved copy.
  const source=structuredClone(state.projects.find(q=>q.id==='project-a')),other=structuredClone(state.projects.find(q=>q.id==='project-c')),masters=structuredClone(state.master),templates=structuredClone(state.templates);
  const controls=await p.locator('[data-project-open=project-a]').evaluate(e=>[...e.parentElement.children].map(b=>({action:Object.keys(b.dataset)[0],x:b.getBoundingClientRect().left,right:b.getBoundingClientRect().right,width:b.getBoundingClientRect().width})));
  assert.deepEqual(controls.map(c=>c.action),['projectOpen','projectDuplicate','projectDelete']);assert(controls[0].right<=controls[1].x+.1&&controls[1].right<=controls[2].x+.1&&controls[1].width===44&&controls[2].width===44&&controls[2].right<=w);
  await menu.press('Escape');await p.locator('#pilotName').fill('DRAFT IN EDITOR');await menu.click();
  const dialogsBefore=decisions.length,writesBefore=writes;
- delayNextWrite=true;await p.locator('[data-project-duplicate=project-a]').click();await p.waitForFunction(()=>!document.querySelector('.work').inert);
- assert.equal(writes,writesBefore+1);assert.equal(decisions.length,dialogsBefore);assert.equal(state.projects.length,3);assert.equal(await p.locator('#pilotName').inputValue(),'DRAFT IN EDITOR');assert.equal(await p.locator('#projectMark').textContent(),'未保存');
+ approve=false;await p.locator('[data-project-duplicate=project-a]').click();
+ assert.equal(decisions.length,dialogsBefore+1);assert.equal(writes,writesBefore);assert.equal(state.projects.length,2);assert.equal(await p.locator('#pilotName').inputValue(),'DRAFT IN EDITOR');assert(await panel.isVisible());assert.equal(await p.locator('#projectMark').textContent(),'未保存');
+ approve=true;delayNextWrite=true;await p.locator('[data-project-duplicate=project-a]').click();
+ await p.waitForFunction(()=>document.querySelector('.work').inert);
+ assert.equal(await p.locator('#pilotName').inputValue(),'DRAFT IN EDITOR');
+ await p.waitForFunction(()=>!document.querySelector('.work').inert);
+ assert.equal(writes,writesBefore+1);assert.equal(decisions.length,dialogsBefore+2);assert.equal(state.projects.length,3);assert.equal(await p.locator('#pilotName').inputValue(),source.fields[0]);assert.equal(await p.locator('#projectMark').textContent(),'保存済み');assert(!await panel.isVisible());
  const copy=state.projects.find(q=>q.id!==source.id&&q.id!==other.id);assert(copy);assert.equal(copy.name,source.name+'（複製）');assert.notEqual(copy.id,source.id);assert.notEqual(copy.updatedAt,source.updatedAt);assert.deepEqual({...copy,id:source.id,name:source.name,updatedAt:source.updatedAt},source);
+ assert.equal(await p.locator('#projectMenuName').textContent(),copy.name);
  assert.deepEqual(state.projects.find(q=>q.id===source.id),source);assert.deepEqual(state.projects.find(q=>q.id===other.id),other);assert.deepEqual(state.master,masters);assert.deepEqual(state.templates,templates);
- if(!await panel.isVisible())await menu.click();await p.locator('[data-project-duplicate=project-a]').click();await p.waitForFunction(()=>!document.querySelector('.work').inert);
- assert.equal(state.projects.length,4);assert(state.projects.some(q=>q.name===source.name+'（複製） 2'));
- if(!await panel.isVisible())await menu.click();await p.locator('[data-project-open="'+copy.id+'"]').click();assert.equal(await p.locator('#pilotName').inputValue(),source.fields[0]);
+ await p.screenshot({path:'test-results/duplicate-opens-editor-'+w+'.png'});
+ await menu.click();const beforeSecond=decisions.length;await p.locator('[data-project-duplicate=project-a]').click();await p.waitForFunction(()=>!document.querySelector('.work').inert);
+ assert.equal(decisions.length,beforeSecond);assert.equal(state.projects.length,4);const second=state.projects.find(q=>q.name===source.name+'（複製） 2');assert(second);assert.equal(await p.locator('#projectMenuName').textContent(),second.name);assert(!await panel.isVisible());
+ await menu.click();await p.locator('[data-project-open="'+copy.id+'"]').click();assert.equal(await p.locator('#pilotName').inputValue(),source.fields[0]);
  await p.locator('#pilotName').fill('COPY PILOT');await menu.click();await p.locator('#projectName').fill('COPY NAME');await menu.press('Escape');await p.locator('#saveProject').click();await p.waitForFunction(()=>!document.querySelector('.work').inert);
  assert.deepEqual(state.projects.find(q=>q.id===source.id),source);assert.equal(state.projects.find(q=>q.id===copy.id).fields[0],'COPY PILOT');assert.equal(state.projects.find(q=>q.id===copy.id).name,'COPY NAME');
  await p.reload();await p.waitForFunction(()=>!document.querySelector('.work').inert);await menu.click();await p.locator('[data-project-open="'+copy.id+'"]').click();assert.equal(await p.locator('#pilotName').inputValue(),'COPY PILOT');
- await menu.click();failNextWrite=true;await p.locator('[data-project-duplicate=project-a]').click();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.equal(state.projects.length,4);assert.equal(await p.locator('#projectMark').textContent(),'保存失敗');await p.locator('#syncRetry').click();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.equal(state.projects.length,5);assert.deepEqual(state.projects.find(q=>q.id===source.id),source);
- if(!await panel.isVisible())await menu.click();await p.screenshot({path:'test-results/project-duplicate-'+w+'.png'});await ctx.close();console.log('current project list / direct open / all sorts / group / cancel load / delete other / duplicate saved data / independent edit / retry / bounds',w)
+ await p.locator('#pilotName').fill('DRAFT RETAIN ON ERROR');await menu.click();const failureDialogs=decisions.length;failNextWrite=true;await p.locator('[data-project-duplicate=project-a]').click();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.equal(decisions.length,failureDialogs+1);assert.equal(state.projects.length,4);assert.equal(await p.locator('#projectMark').textContent(),'保存失敗');assert.equal(await p.locator('#pilotName').inputValue(),'DRAFT RETAIN ON ERROR');assert.equal(await p.locator('#projectMenuName').textContent(),'COPY NAME');
+ await p.locator('#syncRetry').click();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.equal(state.projects.length,5);assert.deepEqual(state.projects.find(q=>q.id===source.id),source);assert.equal(await p.locator('#pilotName').inputValue(),'DRAFT RETAIN ON ERROR');assert.equal(await p.locator('#projectMenuName').textContent(),'COPY NAME');
+ if(!await panel.isVisible())await menu.click();await p.screenshot({path:'test-results/project-duplicate-'+w+'.png'});await ctx.close();console.log('current project list / direct open / all sorts / group / cancel load / delete other / duplicate saves and opens / cancel and failed-save retains draft / independent edit / retry / bounds',w)
 }
 assert.deepEqual(errors,[]);await browser.close();
