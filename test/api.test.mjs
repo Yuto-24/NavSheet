@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {handle, validState} from '../worker.mjs';
+import packageMetadata from '../package.json' with { type: 'json' };
 
 const state={master:[],templates:[],projects:[]};
 const syntheticOrigin='https://navsheet.test';
@@ -52,5 +53,16 @@ test('legacy hostname is not a bypass for protected mode',async()=>{
  const {env,writes}=makeEnv();
  Object.assign(env,{LEGACY_HOST:'legacy.navsheet.test',PUBLIC_TRIAL:'false'});
  assert.equal((await handle(new Request('https://legacy.navsheet.test/api/state'),env,async()=>false)).status,403);
+ assert.equal(writes(),0);
+});
+
+test('public Info version uses package version and keeps the existing notice',async()=>{
+ const {env,writes}=makeEnv();
+ const response=await handle(new Request(syntheticOrigin+'/'),env);
+ assert.equal(response.status,200);
+ const body=await response.text();
+ assert(body.includes('<p id="appVersion">Version v'+packageMetadata.version+'</p>'));
+ assert(body.includes('周波数は実運用前に必ず最新の公示資料と照合してください。'));
+ assert(!body.includes('%%APP_VERSION%%'));
  assert.equal(writes(),0);
 });

@@ -5,6 +5,7 @@ import {mkdirSync} from 'node:fs';
 import {chromium} from 'playwright';
 mkdirSync('test-results',{recursive:true});
 import {handle,validState} from '../worker.mjs';
+import packageMetadata from '../package.json' with { type: 'json' };
 const fixture={
  master:[
   {id:'com-from',type:'COM',name:'TEST FROM',airports:['ZZAA'],memo:'synthetic',values:[{frequency:'118.123',note:'TEST A'}]},
@@ -57,6 +58,13 @@ fixture.master.push({...structuredClone(fixture.master[3]),id:'different',name:'
 state=structuredClone(fixture);
 const [c,p]=await context(1440,900); await ready(p);
 assert.equal(await p.locator('#paper [data-field]').count(),508);
+const beforeInfoWrites=writes;
+await p.locator('#infoOpen').click();
+assert(await p.locator('#infoDialog').isVisible());
+assert.equal(await p.locator('#appVersion').textContent(),'Version v'+packageMetadata.version);
+assert(await p.locator('#infoDialog').getByText('周波数は実運用前に必ず最新の公示資料と照合してください。',{exact:true}).isVisible());
+await p.locator('#infoClose').click();
+assert.equal(await p.locator('#infoDialog').isVisible(),false);assert.equal(writes,beforeInfoWrites);
 assert.equal(await p.locator('#otherFields').count(),0);assert.equal(await p.locator('#workspaceModes').count(),0);assert.equal(await p.locator('#saveProjectAs').count(),0);
 assert.equal(await p.locator('#paperFrame').isVisible(),false);
 assert(await p.locator('#frequencyWorkspace').isVisible());
