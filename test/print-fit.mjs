@@ -80,11 +80,13 @@ for(const [engine,launcher] of [['chromium',chromium],['webkit',webkit]]){
   assert.ok(y+h-bottom<=8,'main-table rows use the previously unused lower margin');
   const tableGeometry=await p.evaluate(()=>{
    const paper=document.querySelector('#paper'),bounds=e=>e.getBoundingClientRect(),r=bounds(paper);
-   return {rows:[...paper.querySelectorAll('.navlog tbody tr')].map(e=>bounds(e).height),lowerHeight:bounds(paper.querySelector('.lower')).height,updatedTop:bounds(paper.querySelector('.updated')).top-r.top};
+   return {rows:[...paper.querySelectorAll('.navlog tbody tr')].map(e=>bounds(e).height),lowerHeight:bounds(paper.querySelector('.lower')).height,updatedTop:bounds(paper.querySelector('.updated')).top-r.top, pilotGap:bounds(paper.querySelector('.pilot')).top-bounds(paper.querySelector('.updated')).bottom, atis:[...paper.querySelectorAll('.atisRow>span:first-child')].map(e=>{const range=document.createRange();range.selectNodeContents(e);const t=range.getBoundingClientRect(),r=bounds(e);return (t.top+t.bottom-r.top-r.bottom)/2})};
   });
-  assert.equal(tableGeometry.rows.length,22);assert(tableGeometry.rows.every(n=>n>=20.5&&n<=20.9));
+  assert.equal(tableGeometry.rows.length,22);assert(tableGeometry.rows.every(n=>n>=21.0&&n<=21.4));
   assert(Math.max(...tableGeometry.rows)-Math.min(...tableGeometry.rows)<.15,'all writable rows remain equal height');
   assert(Math.abs(tableGeometry.lowerHeight-200.31)<1,'lower panels retain their original height');
+  assert(tableGeometry.atis.every(d=>Math.abs(d)<2),'ATIS row labels vertically centered, including FSBO');
+  assert(tableGeometry.pilotGap>=9&&tableGeometry.pilotGap<=14,'header gap reduced by one Last Update line');
   assert(tableGeometry.updatedTop>=8.5&&tableGeometry.updatedTop<=9,'last update has a small top margin');
   // The existing invalid-print warning is positioned 3mm above the original paper edge.
   await p.locator('#paper').evaluate(e=>e.classList.add('invalid-print'));
