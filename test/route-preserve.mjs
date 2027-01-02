@@ -73,4 +73,24 @@ for(const [width,height] of [[1440,900],[393,760]]){
  await p.reload();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.equal(await p.locator('#freq .freqStation').count(),2);assert.equal(await p.locator('#pilotName').inputValue(),'TEST NAME');await c.close();
  console.log('route change preserve same project / 508 fields / 2 cards '+width);
 }
+for(const [width,height] of [[1440,900],[393,760],[320,640]]){
+ state=structuredClone(fixture);
+ for(const [id,name,frequency] of [['a','A','121.1'],['b','B','121.2'],['c','C','121.3'],['d','D','121.4'],['dup','DUP','121.3']])state.master.push({id,type:'COM',comGroup:'COM1',name,airports:[],memo:'synthetic',values:[{frequency,note:name}]});
+ state.projects[0].layout=[{key:'a-pos',masterId:'a',group:'COM1',x:15},{key:'b-pos',masterId:'b',group:'COM1',x:45}];
+ state.projects.push({...structuredClone(state.projects[0]),id:'edge',name:'Edge',layout:[{key:'b-edge',masterId:'b',group:'COM1',x:100}]});
+ const [c,p]=await context(width,height,width<500);await ready(p);
+ const menu=p.locator('#projectMenu'),panel=p.locator('#panelToggle'),group=p.locator('#selectedRows .chosenGroup').first();
+ const locations=()=>p.locator('#freq [data-group=COM1] .freqStation').evaluateAll(cards=>cards.map(e=>({key:e.dataset.key,name:e.querySelector('.name').textContent,left:e.offsetLeft,right:e.offsetLeft+e.offsetWidth})));
+ const add=async(name)=>{if(width<500)await panel.click();await p.locator('#searchMaster').fill(name);const row=p.locator('#picker .masterPick').filter({has:p.locator('.masterRecordName').getByText(name,{exact:true})});await row.getByRole('button',{name:'COM1',exact:true}).click();if(width<500)await panel.click()};
+ await menu.click();await p.locator('[data-project-open=project-a]').click();const before=await locations();assert.equal(before.length,2);
+ await add('C');const after=await locations();assert.equal(after.length,3);assert.deepEqual(after.slice(0,2),before);assert(after[2].left>=before[1].right+7);assert.deepEqual(await group.locator('.chosenTitle').allTextContents(),['A','B','C']);await p.screenshot({path:'test-results/frequency-append-'+width+'.png'});
+ await add('DUP');assert.deepEqual(await locations(),after);assert.equal(await p.locator('#duplicateNotice').isVisible(),width>=500);
+ await p.locator('#saveProject').click();await waitSaved(p);assert.deepEqual(state.projects[0].layout.slice(0,2),[{key:'a-pos',masterId:'a',group:'COM1',x:15},{key:'b-pos',masterId:'b',group:'COM1',x:45}]);assert.equal(state.projects[0].layout[2].masterId,'c');
+ await menu.click();await p.locator('[data-project-open=edge]').click();const edge=await locations();assert.equal(edge.length,1);await add('D');assert.deepEqual(await locations(),edge);assert.deepEqual(await group.locator('.chosenTitle').allTextContents(),['B']);
+ if(width<500)await panel.click();assert.match(await p.locator('#duplicateNotice').textContent(),/空きがありません/);if(width<500)await panel.click();
+ // Empty COM2 row still starts at the left edge.
+ if(width<500)await panel.click();await p.locator('#searchMaster').fill('TEST TO');await p.locator('#picker .masterPick').filter({has:p.locator('.masterRecordName').getByText('TEST TO',{exact:true})}).getByRole('button',{name:'COM2'}).click();if(width<500)await panel.click();
+ assert.equal(await p.locator('#freq [data-group=COM2] .freqStation').evaluate(e=>e.offsetLeft),0);assert.equal(await p.locator('#freq .freqStation.bad').count(),0);
+ await c.close();console.log('append right / keep A,B / selected order / duplicate and right-edge rejection / empty lane',width)
+}
 assert.deepEqual(errors,[]);await browser.close();
