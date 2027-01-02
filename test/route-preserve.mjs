@@ -153,4 +153,36 @@ for(const [width,height] of [[1440,900],[393,760]]){
  await p.reload();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.deepEqual(await placements(),before.filter(x=>x[0]==='nav2-pos'));
  await c.close();console.log('Delete selected COM/NAV placement / guards / existing remove / save reload / masters retained');
 }
+// Standard names follow airport changes without replacing independently named routes.
+for(const [width,height] of [[1440,900],[393,760]]){
+ state=structuredClone(fixture);state.projects[0].name='AA→BB';
+ state.projects.push({...structuredClone(state.projects[0]),id:'custom',name:'CUSTOM ROUTE'});
+ state.projects.push({...structuredClone(state.projects[0]),id:'numbered-copy',name:'AA→BB（複製） 2'});
+ const original=structuredClone(state);const [c,p]=await context(width,height,width<500);await ready(p);
+ const menu=p.locator('#projectMenu'),panel=p.locator('#panelToggle'),showName=()=>p.locator('#projectMenuName').textContent();
+ const route=async(id)=>{await menu.click();await p.locator('[data-project-open="'+id+'"]').click()};
+ const airports=async(from,to)=>{if(width<500)await panel.click();await p.locator('#dep').fill(from);await p.locator('#dep').press('Tab');await p.locator('#arr').fill(to);await p.locator('#arr').press('Tab');if(width<500)await panel.click()};
+ const snapshot=()=>p.evaluate(()=>({fields:[...document.querySelectorAll('#paper [data-field]')].map(e=>e.textContent),cards:[...document.querySelectorAll('#freq .freqStation')].map(e=>[e.dataset.key,e.offsetLeft])}));
+ const save=async()=>{await p.locator('#saveProject').click();await waitSaved(p)};
+ await route('project-a');assert.equal(await showName(),'AA→BB');const before=await snapshot(),w0=writes;
+ await airports('zzAA','ZZBB');assert.equal(await showName(),'AA→BB');assert.equal(await p.locator('#projectMark').textContent(),'保存済み');
+ await airports('ZZCC','ZZBB');assert.equal(await showName(),'CC→BB');assert.deepEqual(await snapshot(),before);assert.equal(writes,w0);
+ await airports('','ZZBB');assert.equal(await showName(),'CC→BB');assert(await p.locator('#saveProject').isDisabled());
+ await p.reload();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.equal(await showName(),'CC→BB');
+ await airports('ZZDD','ZZBB');assert.equal(await showName(),'DD→BB');assert.deepEqual(await snapshot(),before);await save();
+ assert.equal(state.projects[0].id,'project-a');assert.equal(state.projects[0].name,'DD→BB');assert.equal(state.projects[0].dep,'ZZDD');assert.deepEqual(state.projects[0].layout,original.projects[0].layout);
+ await p.reload();await p.waitForFunction(()=>!document.querySelector('.work').inert);assert.equal(await showName(),'DD→BB');
+ await airports('ZZDD','ZZCC');assert.equal(await showName(),'DD→CC');await save();
+ await menu.click();await p.locator('[data-project-duplicate=project-a]').click();await waitSaved(p);assert.equal(await showName(),'DD→CC（複製）');
+ const copy=state.projects.find(q=>q.name==='DD→CC（複製）');assert(copy);
+ await airports('ZZEE','ZZCC');assert.equal(await showName(),'EE→CC（複製）');await save();
+ assert.equal(state.projects.find(q=>q.id===copy.id).name,'EE→CC（複製）');assert.equal(state.projects[0].name,'DD→CC');
+ await route('numbered-copy');assert.equal(await showName(),'AA→BB（複製） 2');
+ await airports('ZZAA','ZZEE');assert.equal(await showName(),'AA→EE（複製） 2');await save();
+ await route('custom');const custom=await snapshot();await airports('ZZEE','ZZFF');assert.equal(await showName(),'CUSTOM ROUTE');assert.deepEqual(await snapshot(),custom);await save();
+ assert.equal(state.projects.find(q=>q.id==='custom').name,'CUSTOM ROUTE');assert.deepEqual(state.master,original.master);assert.deepEqual(state.templates,original.templates);
+ await p.locator('#newProject').click();assert.equal(await showName(),'FM→FK');await airports('ZZFF','ZZAA');assert.equal(await showName(),'FF→AA');
+ await menu.click();await p.locator('#projectName').fill('MY EXPLICIT NAME');await menu.press('Escape');await airports('ZZBB','ZZAA');assert.equal(await showName(),'MY EXPLICIT NAME');
+ await c.close();console.log('standard route name sync / incomplete ICAO reload / saved duplicate suffix / custom name / preserved fields',width);
+}
 assert.deepEqual(errors,[]);await browser.close();
