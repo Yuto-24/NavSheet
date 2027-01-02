@@ -76,7 +76,16 @@ for(const [engine,launcher] of [['chromium',chromium],['webkit',webkit]]){
   const [x,y,w,h]=after.frame;
   const right=Math.max(...after.contents.map(r=>r[0]+r[2]));
   const bottom=Math.max(...after.contents.map(r=>r[1]+r[3]));
-  assert.ok(right<=x+w-1 && bottom<=y+h-1,'all content fits within the printable frame');
+  assert.ok(right<=x+w-1 && bottom<=y+h-3.78,'all content fits with at least 1mm lower clearance inside the safe print frame');
+  assert.ok(y+h-bottom<=8,'main-table rows use the previously unused lower margin');
+  const tableGeometry=await p.evaluate(()=>{
+   const paper=document.querySelector('#paper'),bounds=e=>e.getBoundingClientRect(),r=bounds(paper);
+   return {rows:[...paper.querySelectorAll('.navlog tbody tr')].map(e=>bounds(e).height),lowerHeight:bounds(paper.querySelector('.lower')).height,updatedTop:bounds(paper.querySelector('.updated')).top-r.top};
+  });
+  assert.equal(tableGeometry.rows.length,22);assert(tableGeometry.rows.every(n=>n>=20.5&&n<=20.9));
+  assert(Math.max(...tableGeometry.rows)-Math.min(...tableGeometry.rows)<.15,'all writable rows remain equal height');
+  assert(Math.abs(tableGeometry.lowerHeight-200.31)<1,'lower panels retain their original height');
+  assert(tableGeometry.updatedTop>=8.5&&tableGeometry.updatedTop<=9,'last update has a small top margin');
   // The existing invalid-print warning is positioned 3mm above the original paper edge.
   await p.locator('#paper').evaluate(e=>e.classList.add('invalid-print'));
   const warning=await p.locator('#paper').evaluate(e=>{const style=getComputedStyle(e,'::after');return [style.content,parseFloat(style.bottom)]});
