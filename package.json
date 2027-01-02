@@ -1,12 +1,12 @@
 {
   "name": "navsheet",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "scripts": {
     "test": "npm run test:api && npm run test:browser",
     "test:api": "node --test test/api.test.mjs",
-    "test:browser": "node test/project-menu.mjs && node test/route-preserve.mjs && node test/picker-hide.mjs && node test/save-print.mjs && node test/reorder-preserve.mjs && node test/frequency-insertion.mjs"
+    "test:browser": "node test/project-menu.mjs && node test/route-preserve.mjs && node test/picker-hide.mjs && node test/save-print.mjs && node test/reorder-preserve.mjs && node test/frequency-insertion.mjs && node test/print-fit.mjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"
